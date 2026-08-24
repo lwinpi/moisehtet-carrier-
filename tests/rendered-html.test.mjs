@@ -47,7 +47,7 @@ async function render(
   );
 }
 
-test("server-renders the OrbitLine communications shell", async () => {
+test("server-renders the OrbitLine rainbow landing page", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
@@ -59,19 +59,17 @@ test("server-renders the OrbitLine communications shell", async () => {
   assert.equal(response.headers.get("cache-control"), "no-store");
 
   const html = await response.text();
-  assert.match(
-    html,
-    /<title[^>]*>OrbitLine — Private Internet calling prototype<\/title>/i,
-  );
-  assert.match(html, /data-app-shell=["']orbitline["']/i);
+  assert.match(html, /<title[^>]*>OrbitLine — Your number, untethered<\/title>/i);
   assert.match(html, />\s*OrbitLine\s*</i);
-  assert.match(html, />\s*Your cloud phone, designed for the edge\.\s*</i);
-  assert.match(html, />\s*Calls\s*</i);
-  assert.match(html, />\s*Messages\s*</i);
-  assert.match(html, />\s*Voicemail\s*</i);
-  assert.match(html, /Provider sandbox/i);
-  assert.match(html, /Emergency calling/i);
-  assert.doesNotMatch(html, /data-app-shell=["']pager-relay["']/i);
+  assert.match(html, /Your number,/i);
+  assert.match(html, /It’s not another phone app/i);
+  assert.match(html, /orbitline status/i);
+  assert.match(html, /CONCEPT PRICING/i);
+  assert.match(html, /composite persona/i);
+  assert.equal((html.match(/<article class="feature-card\b/gi) ?? []).length, 3);
+  assert.equal((html.match(/<article class="price-card\b/gi) ?? []).length, 3);
+  assert.doesNotMatch(html, /Connect Telnyx|Telnyx login token/i);
+  assert.doesNotMatch(html, />\s*(Terms|Privacy policy)\s*</i);
   assert.doesNotMatch(html, /codex-preview|react-loading-skeleton/i);
 });
 
@@ -111,19 +109,19 @@ test("publishes OrbitLine metadata and install links", async () => {
   assert.ok(description, "expected a description meta tag");
   assert.equal(
     attribute(description, "content"),
-    "OrbitLine is a private browser calling prototype with optional Telnyx SIP voice and clearly labeled demo messaging and voicemail.",
+    "OrbitLine is a private cloud phone concept that keeps one number moving across permitted internet paths — including satellite Wi-Fi.",
   );
 
   const theme = findTag(html, "meta", "name", "theme-color");
   assert.ok(theme, "expected a theme-color meta tag");
-  assert.equal(attribute(theme, "content")?.toLowerCase(), "#07101e");
+  assert.equal(attribute(theme, "content")?.toLowerCase(), "#ffffff");
 
   const manifest = findTag(html, "link", "rel", "manifest");
   assert.ok(manifest, "expected a web app manifest link");
   assert.equal(attribute(manifest, "href"), "/manifest.webmanifest");
 });
 
-test("defines a provider-neutral telephony boundary", async () => {
+test("keeps the secure telephony boundary out of the marketing surface", async () => {
   const [source, app, page, packageSource] = await Promise.all([
     readFile(new URL("../app/telephony.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/OrbitLineApp.tsx", import.meta.url), "utf8"),
@@ -146,30 +144,36 @@ test("defines a provider-neutral telephony boundary", async () => {
   assert.doesNotMatch(app, /localStorage|sessionStorage|dangerouslySetInnerHTML/);
   assert.match(app, /MAX_MESSAGE_LENGTH = 1_000/);
   assert.match(app, /MAX_LOGIN_TOKEN_LENGTH = 4_096/);
-  assert.match(page, /OrbitLineApp/);
+  assert.doesNotMatch(page, /OrbitLineApp|connectTelnyx|new TelnyxRTC/);
+  assert.match(page, /lucide-react/);
+  assert.match(page, /const tiers = \[/);
+  assert.match(page, /illustrative/i);
   assert.equal(packageJson.name, "orbitline");
   assert.match(packageJson.dependencies?.["@telnyx/webrtc"] ?? "", /^2\.27\./);
   assert.equal(packageJson.dependencies?.["lucide-react"], "^0.468.0");
 });
 
 test("keeps the installable cache on the static side of the telecom boundary", async () => {
-  const [manifestSource, serviceWorker, staticHeaders] = await Promise.all([
+  const [manifestSource, serviceWorker, staticHeaders, socialCard] = await Promise.all([
     readFile(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"),
     readFile(new URL("../public/sw.js", import.meta.url), "utf8"),
     readFile(new URL("../public/_headers", import.meta.url), "utf8"),
+    readFile(new URL("../public/og-rainbow.png", import.meta.url)),
   ]);
   const manifest = JSON.parse(manifestSource);
 
   assert.match(staticHeaders, /Strict-Transport-Security: max-age=31536000/);
   assert.match(staticHeaders, /X-Content-Type-Options: nosniff/);
   assert.match(staticHeaders, /Permissions-Policy:/);
+  assert.equal(socialCard.subarray(1, 4).toString("ascii"), "PNG");
 
   assert.equal(manifest.name, "OrbitLine");
   assert.equal(manifest.start_url, "/");
   assert.equal(manifest.scope, "/");
   assert.equal(manifest.display, "standalone");
   assert.equal(manifest.orientation, "portrait-primary");
-  assert.equal(manifest.theme_color.toLowerCase(), "#07101e");
+  assert.equal(manifest.background_color.toLowerCase(), "#ffffff");
+  assert.equal(manifest.theme_color.toLowerCase(), "#6c21ff");
   assert.deepEqual(
     manifest.icons.map(({ src, sizes }) => [src, sizes]),
     [

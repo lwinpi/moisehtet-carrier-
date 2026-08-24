@@ -1,14 +1,14 @@
 {
   "name": "OrbitLine",
   "short_name": "OrbitLine",
-  "description": "A private browser calling prototype with optional Telnyx SIP voice and demo messaging and voicemail.",
+  "description": "A private cloud phone concept for one number across permitted internet paths.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F7F8FB",
-  "theme_color": "#07101E",
+  "background_color": "#FFFFFF",
+  "theme_color": "#6C21FF",
   "icons": [
     {
       "src": "/icon-192.png",

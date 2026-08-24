@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
+import { Geist, Geist_Mono, Inter, Space_Grotesk } from "next/font/google";
+import "./marketing.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,8 +13,18 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const inter = Inter({
+  variable: "--font-inter",
+  subsets: ["latin"],
+});
+
+const spaceGrotesk = Space_Grotesk({
+  variable: "--font-space-grotesk",
+  subsets: ["latin"],
+});
+
 const description =
-  "OrbitLine is a private browser calling prototype with optional Telnyx SIP voice and clearly labeled demo messaging and voicemail.";
+  "OrbitLine is a private cloud phone concept that keeps one number moving across permitted internet paths — including satellite Wi-Fi.";
 
 function firstHeaderValue(value: string | null) {
   return value?.split(",")[0]?.trim() || "";
@@ -36,33 +46,33 @@ export async function generateMetadata(): Promise<Metadata> {
 
   return {
     metadataBase: new URL(origin),
-    title: "OrbitLine — Private Internet calling prototype",
+    title: "OrbitLine — Your number, untethered",
     description,
     openGraph: {
       type: "website",
-      title: "OrbitLine — Private Internet calling prototype",
+      title: "OrbitLine — Your number, untethered",
       description,
       siteName: "OrbitLine",
       images: [
         {
-          url: new URL("/og.png", origin).toString(),
+          url: new URL("/og-rainbow.png", origin).toString(),
           width: 1200,
           height: 630,
-          alt: "OrbitLine — Your cloud phone, designed for the edge.",
+          alt: "OrbitLine — It’s not another phone app; it’s your number, untethered.",
         },
       ],
     },
     twitter: {
       card: "summary_large_image",
-      title: "OrbitLine — Private Internet calling prototype",
+      title: "OrbitLine — Your number, untethered",
       description,
-      images: [new URL("/og.png", origin).toString()],
+      images: [new URL("/og-rainbow.png", origin).toString()],
     },
   };
 }
 
 export const viewport: Viewport = {
-  themeColor: "#07101e",
+  themeColor: "#ffffff",
   colorScheme: "light",
 };
 
@@ -78,7 +88,7 @@ export default function RootLayout({
         <link rel="icon" href="/favicon.png" />
         <link rel="apple-touch-icon" href="/icon-192.png" />
       </head>
-      <body className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} ${spaceGrotesk.variable}`}>
         {children}
       </body>
     </html>
