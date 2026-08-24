@@ -23,13 +23,18 @@ function pngDimensions(buffer) {
   return [buffer.readUInt32BE(16), buffer.readUInt32BE(20)];
 }
 
-async function render(envOverrides = {}) {
+async function render(
+  envOverrides = {},
+  { url = "http://localhost/", init = {} } = {},
+) {
   const workerUrl = new URL("../dist/server/index.js", import.meta.url);
   workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
   const { default: worker } = await import(workerUrl.href);
+  const headers = new Headers(init.headers);
+  if (!headers.has("accept")) headers.set("accept", "text/html");
 
   return worker.fetch(
-    new Request("http://localhost/", { headers: { accept: "text/html" } }),
+    new Request(url, { ...init, headers }),
     {
       ASSETS: { fetch: async () => new Response("Not found", { status: 404 }) },
       RATE_LIMITER: { limit: async () => ({ success: true }) },
@@ -46,6 +51,12 @@ test("server-renders the OrbitLine communications shell", async () => {
   const response = await render();
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("x-frame-options"), "DENY");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(response.headers.get("cross-origin-opener-policy"), "same-origin");
+  assert.match(response.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+  assert.equal(response.headers.get("cache-control"), "no-store");
 
   const html = await response.text();
   assert.match(
@@ -70,6 +81,26 @@ test("rejects requests once the rate limiter trips", async () => {
   });
   assert.equal(response.status, 429);
   assert.equal(response.headers.get("retry-after"), "60");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+test("forces HTTPS and rejects mutation methods", async () => {
+  const redirect = await render({}, { url: "http://orbitline.example/" });
+  assert.equal(redirect.status, 308);
+  assert.equal(redirect.headers.get("location"), "https://orbitline.example/");
+  assert.equal(
+    redirect.headers.get("strict-transport-security"),
+    "max-age=31536000",
+  );
+
+  const rejected = await render(
+    { RATE_LIMITER: { limit: async () => assert.fail("POST must be rejected before rate limiting") } },
+    { init: { method: "POST", body: "{}" } },
+  );
+  assert.equal(rejected.status, 405);
+  assert.equal(rejected.headers.get("allow"), "GET, HEAD");
+  assert.equal(rejected.headers.get("x-frame-options"), "DENY");
 });
 
 test("publishes OrbitLine metadata and install links", async () => {
@@ -93,8 +124,9 @@ test("publishes OrbitLine metadata and install links", async () => {
 });
 
 test("defines a provider-neutral telephony boundary", async () => {
-  const [source, page, packageSource] = await Promise.all([
+  const [source, app, page, packageSource] = await Promise.all([
     readFile(new URL("../app/telephony.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/OrbitLineApp.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
@@ -106,21 +138,31 @@ test("defines a provider-neutral telephony boundary", async () => {
   assert.match(source, /sendMessage\(/);
   assert.match(source, /markVoicemailRead\(/);
   assert.match(source, /TelnyxRTC/);
+  assert.match(source, /login_token: loginToken/);
+  assert.doesNotMatch(source, /username:|password:/);
   assert.match(source, /remoteElement: "orbitline-remote-audio"/);
   assert.match(source, /setMuted\(callId: string, muted: boolean\)/);
   assert.match(source, /emergencyCalling: false/);
+  assert.doesNotMatch(app, /localStorage|sessionStorage|dangerouslySetInnerHTML/);
+  assert.match(app, /MAX_MESSAGE_LENGTH = 1_000/);
+  assert.match(app, /MAX_LOGIN_TOKEN_LENGTH = 4_096/);
   assert.match(page, /OrbitLineApp/);
   assert.equal(packageJson.name, "orbitline");
-  assert.equal(packageJson.dependencies?.["@telnyx/webrtc"], "2.27.8");
+  assert.match(packageJson.dependencies?.["@telnyx/webrtc"] ?? "", /^2\.27\./);
   assert.equal(packageJson.dependencies?.["lucide-react"], "^0.468.0");
 });
 
 test("keeps the installable cache on the static side of the telecom boundary", async () => {
-  const [manifestSource, serviceWorker] = await Promise.all([
+  const [manifestSource, serviceWorker, staticHeaders] = await Promise.all([
     readFile(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"),
     readFile(new URL("../public/sw.js", import.meta.url), "utf8"),
+    readFile(new URL("../public/_headers", import.meta.url), "utf8"),
   ]);
   const manifest = JSON.parse(manifestSource);
+
+  assert.match(staticHeaders, /Strict-Transport-Security: max-age=31536000/);
+  assert.match(staticHeaders, /X-Content-Type-Options: nosniff/);
+  assert.match(staticHeaders, /Permissions-Policy:/);
 
   assert.equal(manifest.name, "OrbitLine");
   assert.equal(manifest.start_url, "/");

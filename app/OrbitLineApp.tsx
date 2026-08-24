@@ -73,10 +73,15 @@ type PendingLiveCall = {
   displayName: string;
 };
 
-const STORAGE_KEY = "orbitline-demo-state-v1";
 const DISPLAY_LOCALE = "en-US";
 const DISPLAY_TIME_ZONE = "America/Los_Angeles";
 const DEMO_NOW = new Date("2026-08-11T17:00:00.000Z");
+const MAX_SEARCH_LENGTH = 80;
+const MAX_MESSAGE_LENGTH = 1_000;
+const MAX_LOGIN_TOKEN_LENGTH = 4_096;
+const MAX_PHONE_INPUT_LENGTH = 32;
+const SINGLE_LINE_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/gu;
+const MESSAGE_CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
 const KEYPAD = [
   ["1", ""],
   ["2", "ABC"],
@@ -100,6 +105,19 @@ const initialConnectivity: ConnectivitySnapshot = {
   satelliteEvidence: "demo",
   latencyMs: 48,
 };
+
+function sanitizeSingleLineInput(value: string, maxLength: number) {
+  return value.replace(SINGLE_LINE_CONTROL_CHARACTERS, "").slice(0, maxLength);
+}
+
+function sanitizeMessageBody(value: string) {
+  const body = value
+    .replace(/\r\n?/gu, "\n")
+    .replace(MESSAGE_CONTROL_CHARACTERS, "")
+    .slice(0, MAX_MESSAGE_LENGTH)
+    .trim();
+  return body || null;
+}
 
 function formatTime(value: string) {
   const date = new Date(value);
@@ -267,9 +285,7 @@ export default function OrbitLineApp() {
   const [newMessageTo, setNewMessageTo] = useState("");
   const [toast, setToast] = useState<Toast | null>(null);
   const [statusTime, setStatusTime] = useState("9:41");
-  const [restored, setRestored] = useState(false);
-  const [telnyxUsername, setTelnyxUsername] = useState("");
-  const [telnyxPassword, setTelnyxPassword] = useState("");
+  const [telnyxLoginToken, setTelnyxLoginToken] = useState("");
   const [telnyxLineNumber, setTelnyxLineNumber] = useState("");
   const [telnyxConnecting, setTelnyxConnecting] = useState(false);
   const [answering, setAnswering] = useState(false);
@@ -297,34 +313,6 @@ export default function OrbitLineApp() {
     updateTime();
     const timer = window.setInterval(updateTime, 30_000);
     return () => window.clearInterval(timer);
-  }, []);
-
-  useEffect(() => {
-    let disposed = false;
-    window.queueMicrotask(() => {
-      if (disposed) return;
-      try {
-        const saved = window.localStorage.getItem(STORAGE_KEY);
-        if (saved) {
-          const state = JSON.parse(saved) as {
-            calls?: CallRecord[];
-            conversations?: Conversation[];
-            voicemails?: Voicemail[];
-          };
-          if (Array.isArray(state.calls)) setCalls(state.calls);
-          if (Array.isArray(state.conversations)) {
-            setConversations(state.conversations);
-          }
-          if (Array.isArray(state.voicemails)) setVoicemails(state.voicemails);
-        }
-      } catch {
-        // The prototype remains usable when browser storage is unavailable.
-      }
-      setRestored(true);
-    });
-    return () => {
-      disposed = true;
-    };
   }, []);
 
   useEffect(() => {
@@ -399,22 +387,6 @@ export default function OrbitLineApp() {
     });
     return unsubscribe;
   }, [showToast]);
-
-  useEffect(() => {
-    if (!restored) return;
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({
-          calls: calls.filter((call) => call.source !== "provider"),
-          conversations,
-          voicemails,
-        }),
-      );
-    } catch {
-      // Local persistence is a convenience, not a calling dependency.
-    }
-  }, [calls, conversations, restored, voicemails]);
 
   useEffect(() => {
     let disposed = false;
@@ -587,8 +559,7 @@ export default function OrbitLineApp() {
     setTelnyxConnecting(true);
     try {
       await telephonyAdapter.connect({
-        username: telnyxUsername,
-        password: telnyxPassword,
+        loginToken: telnyxLoginToken,
         lineNumber,
       });
       setLine(telephonyAdapter.line);
@@ -607,7 +578,7 @@ export default function OrbitLineApp() {
             : "Telnyx registration could not be completed.",
       });
     } finally {
-      setTelnyxPassword("");
+      setTelnyxLoginToken("");
       setTelnyxConnecting(false);
     }
   };
@@ -739,8 +710,12 @@ export default function OrbitLineApp() {
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedThread || !messageDraft.trim()) return;
-    const body = messageDraft.trim();
+    if (!selectedThread) return;
+    const body = sanitizeMessageBody(messageDraft);
+    if (!body) {
+      showToast({ tone: "error", message: "Enter a valid message." });
+      return;
+    }
     setMessageDraft("");
     try {
       const message = await telephonyAdapter.sendMessage(selectedThread.id, body);
@@ -822,12 +797,7 @@ export default function OrbitLineApp() {
     setSelectedVoicemailId(null);
     setPlayback(null);
     setShowSettings(false);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore unavailable storage.
-    }
-    showToast({ tone: "success", message: "Demo data restored." });
+    showToast({ tone: "success", message: "Demo data reset." });
   };
 
   return (
@@ -964,7 +934,15 @@ export default function OrbitLineApp() {
                     <span className="sr-only">Search calls</span>
                     <input
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onChange={(event) =>
+                        setSearch(
+                          sanitizeSingleLineInput(
+                            event.target.value,
+                            MAX_SEARCH_LENGTH,
+                          ),
+                        )
+                      }
+                      maxLength={MAX_SEARCH_LENGTH}
                       placeholder="Search"
                     />
                     {search && (
@@ -1183,7 +1161,15 @@ export default function OrbitLineApp() {
                     <span className="sr-only">Search messages</span>
                     <input
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onChange={(event) =>
+                        setSearch(
+                          sanitizeSingleLineInput(
+                            event.target.value,
+                            MAX_SEARCH_LENGTH,
+                          ),
+                        )
+                      }
+                      maxLength={MAX_SEARCH_LENGTH}
                       placeholder="Search"
                     />
                     {search && (
@@ -1289,7 +1275,15 @@ export default function OrbitLineApp() {
                       <textarea
                         rows={1}
                         value={messageDraft}
-                        onChange={(event) => setMessageDraft(event.target.value)}
+                        onChange={(event) =>
+                          setMessageDraft(
+                            event.target.value
+                              .replace(/\r\n?/gu, "\n")
+                              .replace(MESSAGE_CONTROL_CHARACTERS, "")
+                              .slice(0, MAX_MESSAGE_LENGTH),
+                          )
+                        }
+                        maxLength={MAX_MESSAGE_LENGTH}
                         placeholder={line.mode === "production" ? "Live SMS not connected" : "Message"}
                         disabled={line.mode === "production"}
                         onKeyDown={(event) => {
@@ -1615,26 +1609,24 @@ export default function OrbitLineApp() {
                     <form className="telnyx-connect" onSubmit={connectTelnyx}>
                       <div className="telnyx-connect__heading">
                         <strong>Connect live Telnyx voice</strong>
-                        <span>OrbitLine does not save it; the Telnyx SDK uses it for this browser session.</span>
+                        <span>Use a short-lived, server-issued login token. Never paste a Telnyx API key here.</span>
                       </div>
                       <label>
-                        <span>SIP username</span>
-                        <input
-                          value={telnyxUsername}
-                          onChange={(event) => setTelnyxUsername(event.target.value)}
-                          autoComplete="username"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          required
-                        />
-                      </label>
-                      <label>
-                        <span>SIP password</span>
+                        <span>Telnyx login token</span>
                         <input
                           type="password"
-                          value={telnyxPassword}
-                          onChange={(event) => setTelnyxPassword(event.target.value)}
+                          value={telnyxLoginToken}
+                          onChange={(event) => {
+                            setTelnyxLoginToken(
+                              event.target.value
+                                .replace(/[^A-Za-z0-9_.-]/gu, "")
+                                .slice(0, MAX_LOGIN_TOKEN_LENGTH),
+                            );
+                          }}
                           autoComplete="off"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          maxLength={MAX_LOGIN_TOKEN_LENGTH}
                           required
                         />
                       </label>
@@ -1644,7 +1636,12 @@ export default function OrbitLineApp() {
                           type="tel"
                           inputMode="tel"
                           value={telnyxLineNumber}
-                          onChange={(event) => setTelnyxLineNumber(event.target.value)}
+                          onChange={(event) => {
+                            setTelnyxLineNumber(
+                              sanitizeSingleLineInput(event.target.value, MAX_PHONE_INPUT_LENGTH),
+                            );
+                          }}
+                          maxLength={MAX_PHONE_INPUT_LENGTH}
                           placeholder="+1…"
                           required
                         />
@@ -1653,8 +1650,7 @@ export default function OrbitLineApp() {
                         type="submit"
                         disabled={
                           telnyxConnecting ||
-                          !telnyxUsername.trim() ||
-                          !telnyxPassword ||
+                          !telnyxLoginToken ||
                           !telnyxLineNumber.trim().startsWith("+") ||
                           !normalizePhoneNumber(telnyxLineNumber)
                         }
@@ -1681,8 +1677,8 @@ export default function OrbitLineApp() {
                     No emergency calling. Keep this app visible, registered, and the screen
                     awake for incoming browser calls. This is not Starlink Direct-to-Cell or
                     T-Satellite integration. Provider rules and charges apply. Live call history
-                    stays in this browser session only. A hardened multi-user release requires
-                    short-lived server-issued credentials.
+                    and credentials stay in memory only and clear on reload. A hardened multi-user
+                    release requires short-lived server-issued credentials.
                   </p>
                 </section>
               </div>
@@ -1705,9 +1701,14 @@ export default function OrbitLineApp() {
                       <input
                         autoFocus
                         value={newMessageTo}
-                        onChange={(event) => setNewMessageTo(event.target.value)}
+                        onChange={(event) => {
+                          setNewMessageTo(
+                            sanitizeSingleLineInput(event.target.value, MAX_PHONE_INPUT_LENGTH),
+                          );
+                        }}
                         placeholder="Phone number"
                         inputMode="tel"
+                        maxLength={MAX_PHONE_INPUT_LENGTH}
                       />
                       <button type="submit" disabled={!normalizePhoneNumber(newMessageTo)} aria-label="Continue to message">
                         <ChevronRight size={18} />

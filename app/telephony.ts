@@ -92,8 +92,7 @@ export interface ConnectivitySnapshot {
 }
 
 export interface TelephonyCredentials {
-  username: string;
-  password: string;
+  loginToken: string;
   lineNumber: E164;
 }
 
@@ -566,14 +565,14 @@ class OrbitLineTelephonyAdapter implements TelephonyAdapter {
   }
 
   async connect(credentials: TelephonyCredentials): Promise<void> {
-    const username = credentials.username.trim();
-    const password = credentials.password;
+    const loginToken = credentials.loginToken.trim();
     const lineNumber = normalizePhoneNumber(credentials.lineNumber);
-    if (!/^[A-Za-z0-9]{4,32}$/u.test(username)) {
-      throw new Error("Enter the SIP username exactly as shown in Telnyx.");
-    }
-    if (password.length < 8 || password.length > 128) {
-      throw new Error("Enter the complete Telnyx SIP password.");
+    if (
+      loginToken.length < 64 ||
+      loginToken.length > 4_096 ||
+      !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(loginToken)
+    ) {
+      throw new Error("Enter a valid short-lived Telnyx login token.");
     }
     if (!lineNumber || !credentials.lineNumber.trim().startsWith("+")) {
       throw new Error("Enter your verified Telnyx caller ID in +E.164 format.");
@@ -582,8 +581,7 @@ class OrbitLineTelephonyAdapter implements TelephonyAdapter {
     await this.disconnect();
     const { TelnyxRTC } = await import("@telnyx/webrtc");
     const client = new TelnyxRTC({
-      login: username,
-      password,
+      login_token: loginToken,
       debug: false,
       ringtoneFile: createRingtoneDataUri(),
       hangupOnBeforeUnload: true,
